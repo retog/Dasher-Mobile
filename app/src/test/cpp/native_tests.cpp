@@ -11,12 +11,20 @@
 
 #include <android/asset_manager.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
+
+/// Read by AddressSanitizer, if the tests are built with it: DasherCore keeps some of what it
+/// allocates until the process ends, which is no failure of these tests.
+extern "C" const char *__asan_default_options() {
+    return "detect_leaks=0";
+}
 
 namespace {
 
@@ -335,6 +343,60 @@ void testSteeringWritesOnlyWhatIsAsked(const std::string &dir) {
     }
 }
 
+/// Steers by touch, lifts the finger and says a letter at once, again and again, from random
+/// points.  A move to a spoken letter used to read boxes DasherCore had just deleted, when
+/// rendering made a new root, and crashed the keyboard; AddressSanitizer, which the tests are
+/// built with (see CMakeLists.txt), reports any such read.
+///
+/// Where the touch leaves the crosshair deep inside a box, the move may still pass through
+/// another letter's box on its way and write that letter instead, so only the text before it
+/// is checked.
+void testSpokenLettersAfterTouch(const std::string &dir) {
+    AndroidDasherInterface dasher(dir, "de+en");
+    const int width = 1080;
+    const int height = 875;
+    dasher.SetScreenSize(width, height);
+    long timeMs = 700000;
+    dasher.Frame(timeMs += 16);
+    dasher.TakeFrameStrings();
+    dasher.SetContext("Biel/Bienne La");
+
+    // A fixed generator, so that every standard library takes the same path.
+    uint32_t state = 2026;
+    const auto next = [&state](uint32_t bound) {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        return state % bound;
+    };
+    const char *letters[] = {"u", "a", "s", "e", "n", "L", " "};
+    for (int round = 0; round < 150; ++round) {
+        float x = static_cast<float>(next(width));
+        float y = static_cast<float>(next(height));
+        dasher.SetTouch(0, x, y);
+        const int frames = 10 + static_cast<int>(next(120));
+        for (int frame = 0; frame < frames; ++frame) {
+            x = std::min<float>(width - 1, std::max<float>(0, x + static_cast<float>(next(41)) - 20));
+            y = std::min<float>(height - 1, std::max<float>(0, y + static_cast<float>(next(41)) - 20));
+            dasher.SetTouch(1, x, y);
+            dasher.Frame(timeMs += 16);
+            dasher.TakeFrameStrings();
+        }
+        dasher.SetTouch(2, x, y);
+        dasher.Frame(timeMs += 16);
+        dasher.TakeFrameStrings();
+        const std::string before = dasher.GetOutputText();
+        const std::string letter = letters[next(7)];
+        if (dasher.SteerToSymbol(letter)) {
+            finishSteering(dasher, timeMs);
+            const std::string after = dasher.GetOutputText();
+            CHECK_EQ(after.substr(0, before.size()), before);
+            CHECK(after.size() > before.size());
+        }
+        if (dasher.GetOutputText().size() > 40) dasher.SetContext("La");
+    }
+}
+
 void testSession(const std::string &dir) {
     long timeMs = 1000;
     {
@@ -487,6 +549,7 @@ int main() {
     DasherAndroid::SetUserDataDir(dir);
     testSession(dir);
     testSteeringWritesOnlyWhatIsAsked(dir);
+    testSpokenLettersAfterTouch(dir);
 
     if (g_failures == 0) {
         std::cout << "all native tests passed" << std::endl;

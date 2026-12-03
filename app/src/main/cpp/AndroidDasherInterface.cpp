@@ -912,14 +912,16 @@ void AndroidDasherInterface::advanceSteering() {
         return;
     }
 
+    // Render first: making a new root deletes the boxes inside the old root's other children,
+    // which may hold the boxes collected below.
+    RootProbe probe(m_screen.get(), under, 0);
+    model->RenderToView(&probe, noExpansions);
     std::vector<SymbolBox> boxes;
     collectSymbols(model, current, 0, 1, boxes);
     const SymbolBox *target = nullptr;
     for (const SymbolBox &box : boxes) {
         if (box.node->outputText() == m_steer.symbol) target = &box;
     }
-    RootProbe probe(m_screen.get(), under, 0);
-    model->RenderToView(&probe, noExpansions);
     Range currentRange;
     if (!target || !probe.root || !rangeOf(current, probe.root, probe.rootRange, currentRange)) {
         stopSteering();
