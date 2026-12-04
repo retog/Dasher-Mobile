@@ -473,8 +473,8 @@ class DasherImeService : InputMethodService() {
     }
 
     /**
-     * Does what the editor's return key does: its action ("Go", "Search", "Send", "Next") if it
-     * has one, else a new line.  Unlike a brush with Dasher's ¶ box, a tap on a button is meant.
+     * Does what the editor's return key does: its action (its own, or "Go", "Search", "Send",
+     * "Next") if it has one, else a new line.  Unlike a brush with Dasher's ¶ box, a tap on a button is meant.
      */
     private fun returnFromNumberPad() {
         val inputConnection = currentInputConnection ?: return
@@ -485,6 +485,8 @@ class DasherImeService : InputMethodService() {
         val hasAction = (options and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0 &&
             action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED
         when {
+            // An editor's own action, e.g. "Pay", takes the place of the standard ones.
+            info?.actionLabel != null -> inputConnection.performEditorAction(info.actionId)
             hasAction -> inputConnection.performEditorAction(action)
             imeTextSink?.acceptsNewlines == true -> inputConnection.commitText("\n", 1)
             else -> sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
