@@ -9,6 +9,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(APP_CPP ${CMAKE_CURRENT_SOURCE_DIR}/../../main/cpp)
 set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../../..)
 
+# AddressSanitizer reports a read of freed memory, which may otherwise pass unnoticed here and
+# crash the keyboard on a phone.  Its leak reports are off (see native_tests.cpp).
+option(DASHER_TESTS_SANITIZE "Build the native tests with AddressSanitizer" ON)
+if(DASHER_TESTS_SANITIZE AND NOT MSVC)
+    add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address)
+endif()
+
 set(DASHER_HAVE_OWN_FILEUTILS ON CACHE BOOL "" FORCE)
 add_subdirectory(${REPO_ROOT}/third_party/DasherCore ${CMAKE_BINARY_DIR}/DasherCore EXCLUDE_FROM_ALL)
 
