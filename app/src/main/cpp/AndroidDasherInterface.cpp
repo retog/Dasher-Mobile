@@ -628,6 +628,15 @@ constexpr double kApproachShare = 0.15;
 constexpr double kMinExactHeight = 200;
 /// How far, in Dasher coordinates, the crosshair may end up from where a zoom was aimed.
 constexpr double kAimError = 2;
+/// Share of the screen height above which a box the crosshair is over during a move counts as
+/// entered: half the screen, less a margin for whole coordinates.
+constexpr double kEnterShare = 0.49;
+/// Distance, in Dasher coordinates of the screen, a move keeps between the crosshair and the
+/// edges of the box it is in, and between the crosshair and a box it is not to enter.
+constexpr double kEdgeClearance = 2 * kAimError;
+/// Share of the screen height the box the crosshair is in keeps during a scroll or zoom out, at
+/// least: above one half, with a margin for whole coordinates, it stays entered.
+constexpr double kStayShare = 0.52;
 /// Height the model's root may reach in a zoom.  Beyond its own limit (2^46) the model moves
 /// its root down, in arithmetic that overflows if the limit is passed by far.
 constexpr double kMaxRootHeight = 1e13;
@@ -720,19 +729,30 @@ private:
     bool m_moveRootDown;
 };
 
+/// A stretch of the axis the boxes are stacked along, in Dasher coordinates not rounded.
+struct Extent {
+    double min = 0;
+    double max = 0;
+    double height() const { return max - min; }
+};
+
 /// Where @p node is, given where the model's root is; false if the two are not in one line of
-/// descent.
-bool rangeOf(Dasher::CDasherNode *node, Dasher::CDasherNode *root, const Range &rootRange, Range &out) {
+/// descent.  Not rounded as the model rounds the boxes it draws: zooming in, these are where
+/// they come to be drawn, to a few coordinates more than the rounded places.
+bool rangeOf(Dasher::CDasherNode *node, Dasher::CDasherNode *root, const Range &rootRange, Extent &out) {
     std::vector<Dasher::CDasherNode *> chain;
     Dasher::CDasherNode *n = node;
     for (; n && n != root; n = n->Parent()) chain.push_back(n);
+    const auto norm = static_cast<double>(Dasher::CDasherModel::NORMALIZATION);
     if (n == root) {
-        out = rootRange;
-        for (auto it = chain.rbegin(); it != chain.rend(); ++it) out = childRange(out, *it);
+        out = {static_cast<double>(rootRange.min), static_cast<double>(rootRange.max)};
+        for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+            const double height = out.height();
+            out = {out.min + height * (*it)->Lbnd() / norm, out.min + height * (*it)->Hbnd() / norm};
+        }
         return true;
     }
     // The node is above the root: work outwards from the root.
-    const auto norm = static_cast<double>(Dasher::CDasherModel::NORMALIZATION);
     double min = static_cast<double>(rootRange.min);
     double max = static_cast<double>(rootRange.max);
     for (n = root; n && n != node; n = n->Parent()) {
@@ -742,7 +762,7 @@ bool rangeOf(Dasher::CDasherNode *node, Dasher::CDasherNode *root, const Range &
         max = min + parentHeight;
     }
     if (n != node) return false;
-    out = {static_cast<Dasher::myint>(std::llround(min)), static_cast<Dasher::myint>(std::llround(max))};
+    out = {min, max};
     return true;
 }
 
@@ -778,6 +798,166 @@ void collectSymbols(Dasher::CDasherModel *model, Dasher::CDasherNode *parent, do
             collectSymbols(model, child, childFrom, childTo, out);
         }
     }
+}
+
+/// The share of the way from the screen's view to the view asked for that DasherCore's
+/// ScheduleZoom moves at each of its frames, given how many times higher the boxes get (above
+/// 1 when zooming in).  Mirrors CDasherModel::ScheduleZoom, which interpolates the root's height
+/// geometrically and its place linearly in that.
+std::vector<double> zoomFractions(double heightRatio, int frames) {
+    std::vector<double> out;
+    const int total = frames * (frames + 1) / 2;
+    const double logRatio = std::log(heightRatio);
+    for (int step = frames, left = frames; left > 1; step += --left) {
+        out.push_back(heightRatio == 1 ? static_cast<double>(step) / total
+                                       : (std::exp(logRatio * step / total) - 1) / (heightRatio - 1));
+    }
+    out.push_back(1);
+    return out;
+}
+
+/// What a scroll or zoom of a move into a symbol's box must keep to, in Dasher coordinates of
+/// the screen when it starts.
+struct ZoomBounds {
+    /// The box the crosshair is in, which it must not leave...
+    double currentTop = 0;
+    double currentBottom = 0;
+    /// ... unless into the target's box (if any), once entered.
+    bool hasTarget = false;
+    double targetTop = 0;
+    double targetBottom = 0;
+    /// Boxes not to enter: the other symbols' inside the current box, and inside the target's.
+    std::vector<std::pair<double, double>> others;
+    std::vector<std::pair<double, double>> insideTarget;
+    /// The model's root, which the crosshair cannot leave in one frame.
+    double rootTop = 0;
+    double rootBottom = 0;
+    /// Distance, in coordinates of the screen, the crosshair keeps from the edges of boxes.
+    double clearance = kEdgeClearance;
+};
+
+/// Whether the zoom to the span y1..y2 keeps to @p bounds at every frame DasherCore draws of it.
+/// If not, @p neededWindow is raised to the span a zoom out would first have to show for it to,
+/// where one can: boxes crossed are then too small to be entered, the target on the screen.
+///
+/// A box is entered when it is higher than half the screen with the crosshair over it.
+///
+/// Nor may the crosshair move further in a frame than to the edge of the model's root: DasherCore
+/// keeps it inside, wherever the zoom was aimed.  Drawing a frame moves the root up to a box
+/// that covers the screen, so in one frame the crosshair can go anywhere on the screen as drawn
+/// in the frame before, and in the first frame, anywhere in the root as it is.
+bool zoomKeepsTo(double y1, double y2, int frames, const ZoomBounds &bounds, double &neededWindow) {
+    const double screenHeight = static_cast<double>(Dasher::CDasherModel::MAX_Y);
+    const double ratio = screenHeight / (y2 - y1);   // How the heights of boxes change.
+    const auto over = [](double crosshair, double clearance, double top, double bottom) {
+        return top - clearance < crosshair && crosshair < bottom + clearance;
+    };
+    double before = 0;   // The fraction of the zoom done in the frame before.
+    for (const double f : zoomFractions(ratio, frames)) {
+        // A point p is drawn at (1 - f) p + f ratio (p - y1); this is the one at the crosshair.
+        const double factor = 1 - f + f * ratio;
+        const double crosshair = (kCrosshair + f * ratio * y1) / factor;
+        const double clearance = bounds.clearance / factor;
+        const double drawnBefore = (1 - before + before * ratio) * crosshair - before * ratio * y1;
+        if (drawnBefore < kEdgeClearance || drawnBefore > screenHeight - kEdgeClearance ||
+            (before == 0 && !(crosshair > bounds.rootTop + kEdgeClearance && crosshair < bounds.rootBottom - kEdgeClearance))) {
+            const double aim = (y1 + y2) / 2;
+            neededWindow = std::max(neededWindow, 2.5 * std::abs(aim - kCrosshair));
+            return false;
+        }
+        before = f;
+        const auto entered = [&](double top, double bottom) {
+            return (bottom - top) * factor >= kEnterShare * screenHeight;
+        };
+        // In the target's box, once entered, the crosshair may come close to the current box's
+        // edges: the target's may be one of them.
+        const bool inTarget = bounds.hasTarget &&
+            crosshair > bounds.targetTop + clearance && crosshair < bounds.targetBottom - clearance &&
+            (bounds.targetBottom - bounds.targetTop) * factor >= (1 - kEnterShare) * screenHeight;
+        if (!inTarget && !(crosshair > bounds.currentTop + clearance && crosshair < bounds.currentBottom - clearance)) {
+            return false;
+        }
+        if (!inTarget && ratio <= 1 && (bounds.currentBottom - bounds.currentTop) * factor < kStayShare * screenHeight) {
+            return false;
+        }
+        for (const auto &box : bounds.others) {
+            if (over(crosshair, clearance, box.first, box.second) && entered(box.first, box.second)) {
+                // Shown this much, the box stays a little below the limit.
+                neededWindow = std::max(neededWindow, (box.second - box.first) / (kEnterShare - 0.03));
+                return false;
+            }
+        }
+        if (inTarget) {
+            for (const auto &box : bounds.insideTarget) {
+                if (over(crosshair, clearance, box.first, box.second) && entered(box.first, box.second)) return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// The span y1..y2 move() asks DasherCore to zoom to.
+std::pair<double, double> zoomSpan(double centre, double window) {
+    const auto y1 = static_cast<double>(std::llround(centre - window / 2));
+    return {y1, y1 + std::max<double>(1, static_cast<double>(std::llround(window)))};
+}
+
+/// A zoom out that keeps to @p bounds (the target counting as a box not to enter): the least
+/// one that shows at least @p fromWindow, with the crosshair at the nearest point it can be, in
+/// as few frames as it can be from @p minFrames on (more frames make smaller jumps, keeping the
+/// crosshair inside the model's root).  False if there is none.
+bool findZoomOut(const ZoomBounds &bounds, double fromWindow, double minWindow, int minFrames,
+                 double &centre, double &window, int &frames) {
+    const double screenHeight = static_cast<double>(Dasher::CDasherModel::MAX_Y);
+    ZoomBounds outOnly = bounds;
+    if (outOnly.hasTarget) outOnly.others.emplace_back(outOnly.targetTop, outOnly.targetBottom);
+    outOnly.hasTarget = false;
+    const double top = bounds.currentTop;
+    const double height = bounds.currentBottom - top;
+    std::vector<double> points;
+    for (int i = 1; i < 32; ++i) points.push_back(top + height * i / 32);
+    std::vector<std::pair<double, double>> sorted(outOnly.others);
+    std::sort(sorted.begin(), sorted.end());
+    for (size_t i = 0; i < sorted.size(); ++i) {
+        points.push_back((sorted[i].first + sorted[i].second) / 2);
+        if (i + 1 < sorted.size()) points.push_back((sorted[i].second + sorted[i + 1].first) / 2);
+    }
+    std::sort(points.begin(), points.end(), [](double a, double b) {
+        return std::abs(a - kCrosshair) < std::abs(b - kCrosshair);
+    });
+    points.insert(points.begin(), kCrosshair);
+    // The box the crosshair is in must stay higher than kStayShare of the screen (with a margin
+    // for whole coordinates).  The window asked for is only a guess: the least that shows that
+    // much is tried first, then the greater ones, then the ones that show less.
+    const double maxWindow = 0.98 * height / kStayShare;
+    std::vector<double> windows;
+    for (double w = 1.05 * screenHeight; w < maxWindow; w *= 1.25) windows.push_back(w);
+    windows.push_back(maxWindow);
+    std::stable_partition(windows.begin(), windows.end(), [&](double w) { return w >= fromWindow; });
+    const auto firstSmaller = std::find_if(windows.begin(), windows.end(), [&](double w) { return w < fromWindow; });
+    std::reverse(firstSmaller, windows.end());
+    // Zoomed out, the model rounds the boxes to coarser places: keep further from their edges,
+    // if one can.
+    for (const double clearance : {3 * kEdgeClearance, kEdgeClearance}) {
+        outOnly.clearance = clearance;
+        for (int f = minFrames; f <= 3 * minFrames; f += minFrames) {
+            for (const double w : windows) {
+                const double candidate = std::max(w, minWindow);
+                if (candidate <= screenHeight) continue;
+                for (const double point : points) {
+                    const auto span = zoomSpan(point, candidate);
+                    double unused = 0;
+                    if (zoomKeepsTo(span.first, span.second, f, outOnly, unused)) {
+                        centre = point;
+                        window = candidate;
+                        frames = f;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
 }
 
 /// The point of a box, as a share of its height, to put the crosshair on so that no box inside
@@ -859,12 +1039,34 @@ void AndroidDasherInterface::advanceSteering() {
     // here "window" coordinates high, with "centre" in the middle, i.e. under the crosshair.
     const double screenHeight = static_cast<double>(Dasher::CDasherModel::MAX_Y);
     double rootHeight = 0;
+    // Moving on, what each scroll or zoom must keep to; see below.
+    const ZoomBounds *bounds = nullptr;
     const auto move = [&](double centre, double window, int frames) {
         // Keep the root within the model's coordinates; the next zoom goes on from there.
-        window = std::max(window, screenHeight * rootHeight / kMaxRootHeight);
-        const auto y1 = static_cast<Dasher::myint>(std::llround(centre - window / 2));
-        const auto y2 = y1 + std::max<Dasher::myint>(1, static_cast<Dasher::myint>(std::llround(window)));
-        model->ScheduleZoom(y1, y2, frames);
+        const double minWindow = screenHeight * rootHeight / kMaxRootHeight;
+        window = std::max(window, minWindow);
+        auto span = zoomSpan(centre, window);
+        double neededWindow = 0;
+        if (bounds && !zoomKeepsTo(span.first, span.second, frames, *bounds, neededWindow)) {
+            // It would enter another symbol's box, or leave the current one.  A box is entered
+            // only if the crosshair is over it in a frame drawn, so the move may keep to the
+            // bounds in fewer frames, skipping over the box.  Otherwise zoom out, and try again
+            // from there; if no zoom out keeps to the bounds either, give up rather than write
+            // another symbol.
+            int fewer = frames - 1;
+            double unused = 0;
+            while (fewer >= 1 && !zoomKeepsTo(span.first, span.second, fewer, *bounds, unused)) --fewer;
+            if (fewer >= 1) {
+                frames = fewer;
+            } else {
+                if (!findZoomOut(*bounds, neededWindow, minWindow, kZoomFrames, centre, window, frames)) {
+                    stopSteering();
+                    return;
+                }
+                span = zoomSpan(centre, window);
+            }
+        }
+        model->ScheduleZoom(static_cast<Dasher::myint>(span.first), static_cast<Dasher::myint>(span.second), frames);
         m_steer.framesLeft = frames;
         ++m_steer.moves;
     };
@@ -891,13 +1093,13 @@ void AndroidDasherInterface::advanceSteering() {
             }
             previous = candidate;
         }
-        Range box;
+        Extent box;
         if (!before || !root || !rangeOf(before, root, rootRange, box)) {
             stopSteering();
             return;
         }
         rootHeight = static_cast<double>(rootRange.height());
-        const double height = std::max<double>(1.0, static_cast<double>(box.height()));
+        const double height = std::max(1.0, box.height());
         if (!m_steer.zoomedOut) {
             // Zoom out, the crosshair staying where it is, until the box before fills the
             // screen as a box moved into does.  That alone takes the crosshair out of the
@@ -907,7 +1109,7 @@ void AndroidDasherInterface::advanceSteering() {
         } else {
             std::vector<SymbolBox> inside;
             collectSymbols(model, before, 0, 1, inside);
-            move(static_cast<double>(box.min) + safePoint(inside) * height, screenHeight, kScrollFrames);
+            move(box.min + safePoint(inside) * height, screenHeight, kScrollFrames);
         }
         return;
     }
@@ -922,7 +1124,7 @@ void AndroidDasherInterface::advanceSteering() {
     for (const SymbolBox &box : boxes) {
         if (box.node->outputText() == m_steer.symbol) target = &box;
     }
-    Range currentRange;
+    Extent currentRange;
     if (!target || !probe.root || !rangeOf(current, probe.root, probe.rootRange, currentRange)) {
         stopSteering();
         return;
@@ -935,12 +1137,39 @@ void AndroidDasherInterface::advanceSteering() {
         double bottom;
         bool isTarget;
     };
-    const double origin = static_cast<double>(currentRange.min);
-    const double scale = static_cast<double>(currentRange.height());
+    const double origin = currentRange.min;
+    const double scale = currentRange.height();
     std::vector<Span> spans;
     for (const SymbolBox &box : boxes) {
         spans.push_back({origin + box.from * scale, origin + box.to * scale, &box == target});
     }
+
+    // The moves below assume they start where a move ends, the box moved into filling part of
+    // the screen and the crosshair clear of the boxes inside it.  Steering by touch can leave the
+    // crosshair anywhere, e.g. deep in a box many screens high, with boxes far higher than the
+    // screen between it and the target.  So each move is tried out frame by frame, as DasherCore
+    // will draw it, before it is scheduled (see move above).
+    ZoomBounds moveBounds;
+    moveBounds.currentTop = origin;
+    moveBounds.currentBottom = origin + scale;
+    moveBounds.rootTop = static_cast<double>(probe.rootRange.min);
+    moveBounds.rootBottom = static_cast<double>(probe.rootRange.max);
+    moveBounds.hasTarget = true;
+    moveBounds.targetTop = origin + target->from * scale;
+    moveBounds.targetBottom = origin + target->to * scale;
+    for (const Span &span : spans) {
+        if (!span.isTarget) moveBounds.others.emplace_back(span.top, span.bottom);
+    }
+    bounds = &moveBounds;
+
+    // Steering by touch may stop with the current box only just entered, about half the screen
+    // high: the first frame of a scroll can leave it, which takes back its symbol.  Zoom in on it
+    // first; scrolls and zoom outs keep it higher than kStayShare of the screen.
+    if (scale < kStayShare * screenHeight) {
+        move(kCrosshair, scale / kFinalShare, kZoomFrames);
+        return;
+    }
+
     const double top = origin + target->from * scale;
     const double bottom = origin + target->to * scale;
     const double height = bottom - top;
@@ -957,13 +1186,30 @@ void AndroidDasherInterface::advanceSteering() {
         }
         return false;
     };
+    // Whether a move keeps to the bounds, in its frames or fewer.
+    const auto keeps = [&](double centre, double window, int frames) {
+        const auto span = zoomSpan(centre, std::max(window, screenHeight * rootHeight / kMaxRootHeight));
+        double unused = 0;
+        for (int f = frames; f >= 1; --f) {
+            if (zoomKeepsTo(span.first, span.second, f, moveBounds, unused)) return true;
+        }
+        return false;
+    };
     // Scrolls a point level with the crosshair and zooms until the screen shows "window"
     // coordinates around it: in one movement if no other box is entered on the way, else
-    // the scroll first, at a scale where the boxes are smaller.
+    // the scroll first, at a scale where the boxes are smaller.  For a target big enough to aim
+    // into, the scroll zooms in as far as the target stays too small to be entered, if that
+    // keeps to the bounds, so that the crosshair is put on the point more precisely: next to a
+    // box that is entered, the point may be a few coordinates from its edge.
     const auto approach = [&](double point, double window) {
         const bool level = std::abs(point - kCrosshair) <= kAimError / 2;
         if (level || !entersOther(kCrosshair, point, window)) {
             move(level ? kCrosshair : point, window, kZoomFrames);
+            return;
+        }
+        const double closer = height / (kEnterShare - 0.04);
+        if (height >= kMinExactHeight && closer < screenHeight && keeps(point, closer, kZoomFrames)) {
+            move(point, closer, kZoomFrames);
         } else {
             move(point, screenHeight, kScrollFrames);
         }
@@ -976,18 +1222,25 @@ void AndroidDasherInterface::advanceSteering() {
         collectSymbols(model, target->node, 0, 1, inside);
         for (const SymbolBox &box : inside) {
             spans.push_back({top + box.from * height, top + box.to * height, false});
+            moveBounds.insideTarget.emplace_back(top + box.from * height, top + box.to * height);
         }
         approach(top + safePoint(inside) * height, height / kFinalShare);
         return;
     }
 
     // Too small to aim into: bring it closer.  The crosshair may end up beside it, so it is
-    // put where every box near it stays too small to be entered.
+    // put where every box near it stays too small to be entered, and clear of the current box's
+    // edges: where boxes are is known to a few coordinates only, and a target this small may be
+    // at one of the edges.
     const double middle = std::round((top + bottom) / 2);
     for (double window = std::max(8.0, height / kApproachShare); window < screenHeight; window *= 2) {
         for (double shift = 0; shift <= window / 4; shift += kAimError) {
             for (const double point : {middle + shift, middle - shift}) {
-                if (entersOther(point, point, window)) continue;
+                if (point < moveBounds.currentTop + 2 * kEdgeClearance ||
+                    point > moveBounds.currentBottom - 2 * kEdgeClearance ||
+                    entersOther(point, point, window)) {
+                    continue;
+                }
                 approach(point, window);
                 return;
             }

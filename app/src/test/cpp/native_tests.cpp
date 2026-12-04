@@ -348,9 +348,10 @@ void testSteeringWritesOnlyWhatIsAsked(const std::string &dir) {
 /// rendering made a new root, and crashed the keyboard; AddressSanitizer, which the tests are
 /// built with (see CMakeLists.txt), reports any such read.
 ///
-/// Where the touch leaves the crosshair deep inside a box, the move may still pass through
-/// another letter's box on its way and write that letter instead, so only the text before it
-/// is checked.
+/// The touch can leave the crosshair anywhere, e.g. deep inside a box many screens high or in
+/// one only just entered.  Moves that started from there used to pass through other letters'
+/// boxes, writing those instead, or leave the box the crosshair was in, deleting its letter.
+/// Each letter said must be written, and nothing else.
 void testSpokenLettersAfterTouch(const std::string &dir) {
     AndroidDasherInterface dasher(dir, "de+en");
     const int width = 1080;
@@ -389,9 +390,7 @@ void testSpokenLettersAfterTouch(const std::string &dir) {
         const std::string letter = letters[next(7)];
         if (dasher.SteerToSymbol(letter)) {
             finishSteering(dasher, timeMs);
-            const std::string after = dasher.GetOutputText();
-            CHECK_EQ(after.substr(0, before.size()), before);
-            CHECK(after.size() > before.size());
+            CHECK_EQ(dasher.GetOutputText(), before + letter);
         }
         if (dasher.GetOutputText().size() > 40) dasher.SetContext("La");
     }
