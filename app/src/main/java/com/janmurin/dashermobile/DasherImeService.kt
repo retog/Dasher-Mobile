@@ -460,24 +460,15 @@ class DasherImeService : InputMethodService() {
         loadTextBeforeCursor()
     }
 
-    /** Deletes the selected text, or else the character before the cursor, whoever wrote it. */
+    /**
+     * Deletes the selected text, or else the character before the cursor, whoever wrote it, as a
+     * backspace key press: the editor itself then knows what is selected and how long the
+     * character is, which the selection last reported to the keyboard may not tell yet.
+     */
     private fun deleteFromNumberPad() {
-        val inputConnection = currentInputConnection ?: return
-        val info = currentInputEditorInfo
+        if (currentInputConnection == null) return
         hostHandle?.let { DasherSessionCoordinator.requestPause(it) }
-        when {
-            // Editors that hold no text (terminals) take key presses only.
-            info != null && (info.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_NULL ->
-                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-            selectionStart >= 0 && selectionStart != selectionEnd -> inputConnection.commitText("", 1)
-            else -> {
-                // A character outside the basic plane (an emoji) takes two chars.
-                val before = if (mayCheckText(info)) inputConnection.getTextBeforeCursor(2, 0) else null
-                val isPair = before != null && before.length == 2 &&
-                    Character.isSurrogatePair(before[0], before[1])
-                inputConnection.deleteSurroundingText(if (isPair) 2 else 1, 0)
-            }
-        }
+        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
         loadTextBeforeCursor()
     }
 

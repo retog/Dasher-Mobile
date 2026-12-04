@@ -28,7 +28,8 @@ import java.text.DecimalFormatSymbols
  * ```
  *
  * Two buttons enter a second character when held, shown small beside the first: the decimal
- * separator, which is the one of the device's language, enters the other of dot and comma, and
+ * separator, which is the one of the device's language, enters a dot (a comma where the
+ * language's is a dot), and
  * plus enters a minus.
  *
  * The pad only reports the buttons tapped; the host enters the text.
@@ -67,10 +68,11 @@ class NumberPad(context: Context) : LinearLayout(context) {
         val gap = dp(3)
         setPadding(gap, gap, gap, gap)
 
-        // The decimal separator of the device's language.
-        val separator = if (DecimalFormatSymbols.getInstance().decimalSeparator == ',') "," else "."
+        // The decimal separator of the device's language (e.g. Arabic "٫"); held, a dot, or a
+        // comma where the language's is a dot.
+        val separator = DecimalFormatSymbols.getInstance().decimalSeparator.toString()
         addRow(key("1"), key("2"), key("3"), backspaceKey())
-        addRow(key("4"), key("5"), key("6"), key(separator, held = if (separator == ",") "." else ","))
+        addRow(key("4"), key("5"), key("6"), key(separator, held = if (separator == ".") "," else "."))
         addRow(key("7"), key("8"), key("9"), key("+", held = "-"))
         addRow(closeKey(), key("0"), key("#"), returnKey())
     }
