@@ -274,7 +274,8 @@ object DasherHostUi {
                     gravity = Gravity.TOP or Gravity.START
                     val margin = dp(12)
                     topMargin = margin
-                    leftMargin = margin
+                    // Start, not left: in a right-to-left layout the button sits at the right.
+                    marginStart = margin
                 }
                 isClickable = true
                 isFocusable = true
@@ -284,7 +285,8 @@ object DasherHostUi {
             null
         }
 
-        // The two voice buttons sit in the canvas's top right corner, one below the other.
+        // The two voice buttons sit in the canvas's top right corner (top left in a right-to-left
+        // layout), one below the other.
         fun voiceButton(iconRes: Int, descriptionRes: Int, row: Int): ImageView = ImageView(context).apply {
             setImageResource(iconRes)
             setColorFilter(0xFFFFFFFF.toInt())
@@ -296,7 +298,7 @@ object DasherHostUi {
                 gravity = Gravity.TOP or Gravity.END
                 val margin = dp(12)
                 topMargin = margin + row * dp(52)
-                rightMargin = margin
+                marginEnd = margin
             }
             isClickable = true
             isFocusable = true
