@@ -1,5 +1,7 @@
 # Dasher Mobile
 
+**To install the app, go to the [download page](https://retog.github.io/Dasher-Mobile/)**: the latest APK and step-by-step instructions, including turning Dasher on as the keyboard.
+
 Dasher Mobile is an Android implementation of the [Dasher](https://www.inference.org.uk/dasher/) probabilistic text input system, designed for efficient and accessible text entry. Users steer a cursor into characters using touch gestures or device tilt; a statistical language model sizes letters by probability, making common letters easier to reach.
 
 The app works as both a **standalone activity** and a system-wide **Input Method Editor (IME)**.
@@ -106,6 +108,8 @@ ctest --test-dir build/native-tests --output-on-failure
 ## Nightly builds
 
 `.github/workflows/nightly.yml` builds a release APK every night at 02:30 UTC if `master` changed since the previous nightly release, and publishes it as a pre-release tagged `nightly-YYYY-MM-DD`. Runs started by hand (Actions → Nightly APK build → Run workflow) are tagged `nightly-YYYY-MM-DD-X1`, `-X2`, … for that day, as is a scheduled run whose tag is already taken.
+
+`.github/workflows/pages.yml` then republishes the [download page](https://retog.github.io/Dasher-Mobile/) (template and renderer in `.github/pages/`) so it points at the newest release with an APK; it also runs when a release is published, edited or deleted and when the page changes. GitHub Pages must be set to deploy from GitHub Actions (Settings → Pages → Source).
 
 Nightly APKs are signed with the nightly key, so each installs over the previous one. To install one over a build signed with a different key, uninstall that build first.
 

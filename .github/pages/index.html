@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dasher Mobile for Android: download and install</title>
+<meta name="description" content="Download the latest Dasher Mobile APK for Android and install it as your keyboard.">
+<link rel="icon" href="icon.webp">
+<style>
+  :root { --fg:#1d2428; --muted:#5b666c; --bg:#fbfaf7; --card:#fff; --line:#e3e0d8; --accent:#0f6e6e; --accent-fg:#fff; --warn:#fff6e0; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg:#e9ecee; --muted:#a3adb3; --bg:#14191c; --card:#1c2327; --line:#2e383d; --accent:#3fb3b0; --accent-fg:#0b1214; --warn:#2c2716; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  main { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1.1rem 3rem; }
+  header { display:flex; gap:1rem; align-items:center; margin-bottom:1rem; }
+  header img { width:64px; height:64px; border-radius:16px; }
+  h1 { font-size:1.6rem; line-height:1.2; margin:0; }
+  h2 { font-size:1.25rem; margin:2.2rem 0 .6rem; }
+  p.lead { color:var(--muted); margin:.2rem 0 0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:1.2rem; }
+  .card h2 { margin-top:0; }
+  .btn { display:block; text-align:center; background:var(--accent); color:var(--accent-fg); text-decoration:none; font-weight:600; font-size:1.15rem; padding:.9rem 1rem; border-radius:10px; }
+  .btn:focus-visible { outline:3px solid var(--fg); outline-offset:2px; }
+  .meta { color:var(--muted); font-size:.92rem; margin:.7rem 0 0; }
+  .meta code { word-break: break-all; font-size:.78rem; }
+  ol li, ul li { margin:.45rem 0; }
+  .note { background:var(--warn); border-radius:10px; padding:.8rem 1rem; margin:1rem 0; }
+  a { color:var(--accent); }
+  footer { margin-top:3rem; color:var(--muted); font-size:.9rem; }
+  b.ui { font-weight:600; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <img src="icon.webp" alt="">
+  <div>
+    <h1>Dasher Mobile for Android</h1>
+    <p class="lead">Write by steering through letters instead of tapping keys: by touch or by tilting the phone.</p>
+  </div>
+</header>
+
+<section class="card" aria-labelledby="dl">
+  <h2 id="dl">Download</h2>
+  <a class="btn" href="{{APK_URL}}">Download the APK ({{APK_SIZE}})</a>
+  <p class="meta">
+    Latest build: <a href="{{RELEASE_URL}}">{{RELEASE_NAME}}</a>, {{RELEASE_DATE}}.
+    A test build, made automatically from the latest code.<br>
+    Needs Android 7.0 or newer.{{DIGEST_LINE}}
+  </p>
+</section>
+
+<h2 id="install">Install it</h2>
+<p>Open this page on the phone you want to use, then:</p>
+<ol>
+  <li>Tap <b class="ui">Download the APK</b>. If the browser warns that the file may be harmful, choose <b class="ui">Download anyway</b>. Browsers say this about every app that does not come from an app store.</li>
+  <li>Open the downloaded file, from the browser's download message or from the <b class="ui">Files</b> / <b class="ui">Downloads</b> app.</li>
+  <li>The first time, Android says that your browser (or the Files app) is not allowed to install apps. Tap <b class="ui">Settings</b>, turn on <b class="ui">Allow from this source</b>, and go back.</li>
+  <li>Tap <b class="ui">Install</b>. If Google Play Protect warns about an unknown app, tap <b class="ui">More details</b> → <b class="ui">Install anyway</b>. If it offers to send the app for a scan, you can do that or skip it; either way the app installs.</li>
+  <li>Tap <b class="ui">Open</b>.</li>
+</ol>
+<div class="note">
+  <strong>"App not installed" or "conflicts with an existing package"?</strong>
+  A Dasher Mobile built elsewhere (for example from the original project) is already on the phone, signed with a different key. Uninstall it first, then install again. The builds on this page install over each other without that.
+</div>
+
+<h2 id="keyboard">Turn Dasher on as your keyboard</h2>
+<p>Android keeps a newly installed keyboard switched off. To type with Dasher in other apps:</p>
+<ol>
+  <li>In Dasher Mobile, tap the banner <b class="ui">Dasher is not on as a keyboard yet</b> (or <b class="ui">settings → keyboard</b>). Android's keyboard settings open. Without the app, they are under Settings → System → Keyboard → On-screen keyboard; the names vary between phone makers.</li>
+  <li>Turn <b class="ui">Dasher Mobile</b> on and confirm Android's warnings. Android shows them for every keyboard that does not come with the phone.</li>
+  <li>Go back to Dasher Mobile: Android's keyboard chooser opens. Choose <b class="ui">Dasher Mobile</b>.</li>
+</ol>
+<p>Dasher then opens wherever you type. To switch to another keyboard, use the keyboard button Android shows at the bottom of the screen while a keyboard is open, or <b class="ui">settings → keyboard</b> in Dasher Mobile.</p>
+<div class="note">
+  <strong>"Restricted setting" when turning it on?</strong>
+  Recent Android versions block some settings for apps installed from a file. Open Settings → Apps → Dasher Mobile, tap the <b class="ui">⋮</b> menu at the top right, choose <b class="ui">Allow restricted settings</b>, and turn the keyboard on again.
+</div>
+
+<h2 id="first-steps">First steps</h2>
+<ul>
+  <li><b class="ui">Languages:</b> Settings → Languages. Choose one or several of German, English, Spanish, French, Italian and Slovak.</li>
+  <li><b class="ui">Voice input:</b> the two microphone buttons at the top right of the Dasher canvas (shown while Dasher is paused) switch on dictation or spoken letters. Android asks for the microphone permission the first time; allow it if you want to use them.</li>
+  <li><b class="ui">Your words:</b> Dasher learns what you write and keeps a personal dictionary, on the phone. Settings → Personal dictionary shows and deletes it.</li>
+</ul>
+
+<h2 id="updates">Updates</h2>
+<p>The app does not update itself: come back to this page and install the new APK over the old one. Your settings and learned words stay.</p>
+<p>To remove it: Settings → Apps → Dasher Mobile → <b class="ui">Uninstall</b>.</p>
+
+<footer>
+  <p><a href="{{RELEASES_URL}}">All builds</a> · <a href="{{REPO_URL}}">Source code and technical details</a> · <a href="{{REPO_URL}}/issues">Report a problem</a></p>
+  <p>Dasher Mobile is a fork of <a href="https://github.com/janmurin2/Dasher-Mobile">janmurin2's Dasher-Mobile</a>, built on the <a href="https://github.com/dasher-project">Dasher project</a>.</p>
+</footer>
+</main>
+</body>
+</html>
