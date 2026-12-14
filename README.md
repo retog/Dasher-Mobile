@@ -91,7 +91,7 @@ Kotlin unit tests run on the JVM:
 ./gradlew testDebugUnitTest
 ```
 
-The native layer (language sets, the personal dictionary, moving to a spoken letter) has its own tests, which build it together with DasherCore for the computer you are on, without the Android NDK:
+The native layer (language sets, the personal dictionary, moving to a spoken letter) has its own tests, which build it together with DasherCore for the computer you are on, without the Android NDK. They are built with AddressSanitizer, which reports reads of freed memory that might pass unnoticed on the computer but crash the keyboard on a phone; `-DDASHER_TESTS_SANITIZE=OFF` builds them without it.
 
 ```bash
 cmake -S app/src/test/cpp -B build/native-tests
