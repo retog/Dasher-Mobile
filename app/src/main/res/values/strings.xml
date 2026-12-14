@@ -45,7 +45,9 @@
     <string name="icon_personal_dictionary">Personal dictionary</string>
     <string name="icon_voice_dictation">Dictate</string>
     <string name="icon_voice_letters">Move by spoken letters</string>
-    <string name="icon_switch_keyboard">Switch to another keyboard (hold to choose one)</string>
+    <string name="icon_switch_keyboard">Switch keyboard</string>
+    <string name="switch_keyboard_hold">Hold to switch to another keyboard</string>
+    <string name="switch_keyboard_hold_action">Switch to another keyboard</string>
     <string name="icon_delete">Delete</string>
     <string name="voice_unavailable">Speech cannot be recognised on this device right now.</string>
     <string name="training_texts_hint">Dasher learns which letters follow which from a text in each language, and comes with one for each. You can add a text of your own to a language\'s: import a plain text file (UTF-8).</string>

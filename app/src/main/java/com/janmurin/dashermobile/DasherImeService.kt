@@ -17,6 +17,8 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import com.janmurin.dashermobile.ui.DasherHostUi
 import com.janmurin.dashermobile.ui.DasherHostViews
 
@@ -101,6 +103,7 @@ class DasherImeService : InputMethodService() {
         val views = DasherHostUi.create(this, HostMode.IME)
         applyImeHeightSetting(views.root)
         hostViews = views
+        setupSwitchKeyboardButton(views)
         imeTextSink = DasherImeTextSink(
             inputConnectionProvider = { currentInputConnection },
             editorInfoProvider = { currentInputEditorInfo },
@@ -213,12 +216,6 @@ class DasherImeService : InputMethodService() {
             loadTextBeforeCursor()
         }
 
-        views.switchKeyboardButton?.setOnClickListener { switchToNextKeyboard() }
-        views.switchKeyboardButton?.setOnLongClickListener {
-            getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
-            true
-        }
-
         views.canvasCalibrateButton.setOnClickListener {
             tiltProvider?.calibrate()
             DasherSessionCoordinator.unpause(localHost)
@@ -250,14 +247,19 @@ class DasherImeService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        val localHost = ensureHost() ?: return
+        // Before the engine: without one, the switch key is the only way out of this keyboard.
+        offersSwitching = offersSwitching()
+        val localHost = ensureHost()
+        if (localHost == null) {
+            showSwitchKeyboardButton(paused = true)
+            return
+        }
         hostViews?.let { applyImeHeightSetting(it.root) }
         isInputViewActive = true
         // Languages are chosen in the settings; a changed choice takes a fresh engine.
         DasherSessionCoordinator.activateHost(localHost, languagesPref())
         DasherSessionCoordinator.setLearningEnabled(localHost, allowsLearning(info))
         applyImeStartupState(localHost)
-        offersSwitching = offersSwitching()
         showSwitchKeyboardButton(DasherSessionCoordinator.isPaused())
 
         DasherSessionCoordinator.requestPause(localHost)
@@ -353,8 +355,40 @@ class DasherImeService : InputMethodService() {
      * phone, where Android shows no switcher and the user cannot reach the settings, the key is
      * offered regardless: there, being stuck with Dasher means being locked out.
      */
-    private fun offersSwitching(): Boolean =
-        systemAsksForSwitching() || getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+    private fun offersSwitching(): Boolean = systemAsksForSwitching() || isLocked()
+
+    private fun isLocked(): Boolean =
+        getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+
+    /**
+     * Wires the switch key.  On a locked phone a tap switches, since that is where the user may
+     * be stuck; elsewhere the key sits where Dasher's strokes begin, so a tap only says to hold
+     * it, and holding switches.  Holding on a locked phone opens the keyboard chooser.
+     */
+    private fun setupSwitchKeyboardButton(views: DasherHostViews) {
+        val button = views.switchKeyboardButton ?: return
+        button.setOnClickListener {
+            if (isLocked()) {
+                switchToNextKeyboard()
+            } else {
+                Toast.makeText(this, R.string.switch_keyboard_hold, Toast.LENGTH_SHORT).show()
+            }
+        }
+        button.setOnLongClickListener {
+            if (isLocked()) {
+                getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+            } else {
+                switchToNextKeyboard()
+            }
+            true
+        }
+        ViewCompat.replaceAccessibilityAction(
+            button,
+            AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
+            getString(R.string.switch_keyboard_hold_action),
+            null
+        )
+    }
 
     @Suppress("DEPRECATION") // The token-based calls are the only ones before Android 9.
     private fun systemAsksForSwitching(): Boolean = try {
@@ -371,7 +405,7 @@ class DasherImeService : InputMethodService() {
         false
     }
 
-    /** Shows the switch key while Dasher is paused, where Android asks for one. */
+    /** Shows the switch key while Dasher is paused, where Android asks for one or the phone is locked. */
     private fun showSwitchKeyboardButton(paused: Boolean) {
         hostViews?.switchKeyboardButton?.visibility =
             if (paused && offersSwitching) View.VISIBLE else View.GONE
