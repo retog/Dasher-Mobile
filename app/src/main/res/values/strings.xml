@@ -45,6 +45,9 @@
     <string name="icon_personal_dictionary">Personal dictionary</string>
     <string name="icon_voice_dictation">Dictate</string>
     <string name="icon_voice_letters">Move by spoken letters</string>
+    <string name="icon_switch_keyboard">Switch keyboard</string>
+    <string name="switch_keyboard_hold">Hold to switch to another keyboard</string>
+    <string name="switch_keyboard_hold_action">Switch to another keyboard</string>
     <string name="icon_delete">Delete</string>
     <string name="icon_number_pad">Numbers</string>
     <string name="number_pad_label" translatable="false">123</string>

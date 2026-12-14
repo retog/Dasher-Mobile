@@ -1,0 +1,61 @@
+name: Download page
+
+# Publishes the download page (.github/pages/) on GitHub Pages, pointing at the
+# newest release that carries an APK. Releases made by nightly.yml use the
+# workflow token, which starts no "release" event, so the page also follows
+# every completed nightly run.
+on:
+  workflow_run:
+    workflows: ["Nightly APK build"]
+    types: [completed]
+  release:
+    types: [published, edited, deleted]
+  push:
+    branches: [master]
+    paths:
+      - ".github/pages/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/pages
+
+      - name: Render the page for the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          python3 .github/pages/render.py "$RUNNER_TEMP/releases.json" .github/pages/index.html _site
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload the page
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
