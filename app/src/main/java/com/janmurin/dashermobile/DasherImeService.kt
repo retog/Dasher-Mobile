@@ -1,8 +1,10 @@
 package com.janmurin.dashermobile
 
+import android.app.KeyguardManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
@@ -10,6 +12,7 @@ import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
@@ -152,6 +155,7 @@ class DasherImeService : InputMethodService() {
                 views.canvasCalibrateButton.isEnabled = showCanvasCalibrateButton
                 views.dictationButton.visibility = if (paused) View.VISIBLE else View.GONE
                 views.lettersButton.visibility = if (paused) View.VISIBLE else View.GONE
+                showSwitchKeyboardButton(paused)
                 // Moving by spoken letters, the engine is paused between two letters only.
                 views.canvasView.showPauseOverlay = paused && voiceInput?.mode != VoiceMode.LETTERS
                 
@@ -209,6 +213,12 @@ class DasherImeService : InputMethodService() {
             loadTextBeforeCursor()
         }
 
+        views.switchKeyboardButton?.setOnClickListener { switchToNextKeyboard() }
+        views.switchKeyboardButton?.setOnLongClickListener {
+            getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+            true
+        }
+
         views.canvasCalibrateButton.setOnClickListener {
             tiltProvider?.calibrate()
             DasherSessionCoordinator.unpause(localHost)
@@ -247,7 +257,9 @@ class DasherImeService : InputMethodService() {
         DasherSessionCoordinator.activateHost(localHost, languagesPref())
         DasherSessionCoordinator.setLearningEnabled(localHost, allowsLearning(info))
         applyImeStartupState(localHost)
-        
+        offersSwitching = offersSwitching()
+        showSwitchKeyboardButton(DasherSessionCoordinator.isPaused())
+
         DasherSessionCoordinator.requestPause(localHost)
         imeTextSink?.resetTracking()
         contextOutsideEngine = ""
@@ -327,6 +339,63 @@ class DasherImeService : InputMethodService() {
         hostViews = null
         imeTextSink = null
         super.onDestroy()
+    }
+
+    /** Whether Android asks this keyboard to offer switching to the next one, per editor. */
+    private var offersSwitching = false
+
+    /**
+     * Whether the keyboard should offer its own way to another keyboard.
+     *
+     * Android answers this ([shouldOfferSwitchingToNextInputMethod]): it says no where it shows
+     * a keyboard switcher of its own or no other keyboard is turned on, and yes otherwise.  That
+     * answer leaves out keyboards that do not declare support for switching, so on a locked
+     * phone, where Android shows no switcher and the user cannot reach the settings, the key is
+     * offered regardless: there, being stuck with Dasher means being locked out.
+     */
+    private fun offersSwitching(): Boolean =
+        systemAsksForSwitching() || getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+
+    @Suppress("DEPRECATION") // The token-based calls are the only ones before Android 9.
+    private fun systemAsksForSwitching(): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            shouldOfferSwitchingToNextInputMethod()
+        } else {
+            val token = window?.window?.attributes?.token
+            token != null &&
+                getSystemService(InputMethodManager::class.java)
+                    ?.shouldOfferSwitchingToNextInputMethod(token) == true
+        }
+    } catch (e: RuntimeException) {
+        Log.w(TAG, "Cannot tell whether to offer keyboard switching", e)
+        false
+    }
+
+    /** Shows the switch key while Dasher is paused, where Android asks for one. */
+    private fun showSwitchKeyboardButton(paused: Boolean) {
+        hostViews?.switchKeyboardButton?.visibility =
+            if (paused && offersSwitching) View.VISIBLE else View.GONE
+    }
+
+    /** Switches to the next keyboard; where there is none to switch to, shows the chooser. */
+    @Suppress("DEPRECATION") // The token-based call is the only one before Android 9.
+    private fun switchToNextKeyboard() {
+        val switched = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                switchToNextInputMethod(false)
+            } else {
+                val token = window?.window?.attributes?.token
+                token != null &&
+                    getSystemService(InputMethodManager::class.java)
+                        ?.switchToNextInputMethod(token, false) == true
+            }
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Cannot switch to the next keyboard", e)
+            false
+        }
+        if (!switched) {
+            getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+        }
     }
 
     private fun ensureHost(): DasherSessionCoordinator.HostHandle? {
