@@ -50,6 +50,9 @@ import com.janmurin.dashermobile.VoiceMode
  *                                ([com.janmurin.dashermobile.VoiceMode.DICTATION]).
  * @property lettersButton        Button overlaid on the canvas that switches moving by spoken
  *                                letters on and off ([com.janmurin.dashermobile.VoiceMode.LETTERS]).
+ * @property switchKeyboardButton Button overlaid on the canvas that switches to the next keyboard;
+ *                                `null` outside IME mode, hidden unless Android asks the keyboard to
+ *                                offer switching.
  * @property keyboardBanner       Hidden banner below the top bar, for setting up Dasher as the
  *                                system keyboard; `null` outside APP mode.
  */
@@ -67,6 +70,7 @@ data class DasherHostViews(
     val locateButton: ImageView?,
     val dictationButton: ImageView,
     val lettersButton: ImageView,
+    val switchKeyboardButton: ImageView?,
     val keyboardBanner: TextView?
 ) {
     /**
@@ -305,6 +309,31 @@ object DasherHostUi {
         val dictationButton = voiceButton(R.drawable.mic_24px, R.string.icon_voice_dictation, 0)
         val lettersButton = voiceButton(R.drawable.mic_letters_24px, R.string.icon_voice_letters, 1)
 
+        // The canvas's bottom right corner: the way out to another keyboard, which is the only
+        // one where the system offers none of its own (e.g. on the lock screen).
+        val switchKeyboardButton = if (hostMode == HostMode.IME) {
+            ImageView(context).apply {
+                setImageResource(R.drawable.keyboard_24px)
+                setColorFilter(0xFFFFFFFF.toInt())
+                background = ResourcesCompat.getDrawable(context.resources, R.drawable.button_background, null)
+                contentDescription = context.getString(R.string.icon_switch_keyboard)
+                val padding = dp(10)
+                setPadding(padding, padding, padding, padding)
+                layoutParams = FrameLayout.LayoutParams(dp(44), dp(44)).apply {
+                    gravity = Gravity.BOTTOM or Gravity.END
+                    val margin = dp(12)
+                    bottomMargin = margin
+                    rightMargin = margin
+                }
+                isClickable = true
+                isFocusable = true
+                isLongClickable = true
+                visibility = View.GONE
+            }.also(canvasFrame::addView)
+        } else {
+            null
+        }
+
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(0xFF000000.toInt())
@@ -457,6 +486,7 @@ object DasherHostUi {
             locateButton = locateButton,
             dictationButton = dictationButton,
             lettersButton = lettersButton,
+            switchKeyboardButton = switchKeyboardButton,
             keyboardBanner = keyboardBanner
         )
     }
