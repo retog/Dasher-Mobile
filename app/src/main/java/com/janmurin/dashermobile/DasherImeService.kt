@@ -35,7 +35,8 @@ import com.janmurin.dashermobile.ui.DasherHostViews
  *                      user moved it or selected text), pauses Dasher and loads the text
  *                      before it again
  * onFinishInputView  → resets text buffer, pauses + deactivates (engine and what its
- *                      language model learned are kept; learned text is saved)
+ *                      language model learned are kept; learned text is saved), lets the
+ *                      screen time out again
  * onTrimMemory       → discards the native runtime while hidden if the system trims the
  *                      process as backgrounded (rare for the active keyboard)
  * onDestroy          → unregisters host, releases tilt sensor
@@ -51,6 +52,8 @@ import com.janmurin.dashermobile.ui.DasherHostViews
  * - Enters numbers from a pad of digit buttons, which Dasher's alphabet lacks; the pad opens
  *   by itself in number and phone fields.
  * - Manages the [TiltInputProvider] sensor registration in sync with visibility and mode.
+ * - Keeps the screen on while Dasher is moving or listening for spoken letters (see
+ *   [updateKeepScreenOn]).
  * - Persists and restores language, language-model and input-mode preferences via [DasherPrefs].
  */
 class DasherImeService : InputMethodService() {
@@ -165,6 +168,7 @@ class DasherImeService : InputMethodService() {
                 showSwitchKeyboardButton(paused)
                 // Moving by spoken letters, the engine is paused between two letters only.
                 views.canvasView.showPauseOverlay = paused && voiceInput?.mode != VoiceMode.LETTERS
+                updateKeepScreenOn(paused)
                 
                 val switchChecked = mode == InputMode.TILT
                 if (views.modeSwitch?.isChecked != switchChecked) {
@@ -290,6 +294,7 @@ class DasherImeService : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         isInputViewActive = false
+        updateKeepScreenOn()
         cursorSyncHandler.removeCallbacks(cursorSyncRunnable)
         voiceInput?.stop()
         tiltProvider?.unregister()
@@ -355,6 +360,19 @@ class DasherImeService : InputMethodService() {
         hostViews = null
         imeTextSink = null
         super.onDestroy()
+    }
+
+    /**
+     * Keeps the screen on while the keyboard is shown and Dasher is moving, or listening for
+     * spoken letters.  Android counts only touches as user activity, so steering by tilt, or by
+     * one finger held still on the canvas, lets the screen dim and turn off mid-word; on the
+     * lock screen, whose timeout is a few seconds, that ends the password entry.  The flag is
+     * the keyboard window's, so the screen times out as usual once Dasher pauses or hides.
+     */
+    private fun updateKeepScreenOn(paused: Boolean = DasherSessionCoordinator.isPaused()) {
+        val root = hostViews?.root ?: return
+        val writing = !paused || voiceInput?.mode == VoiceMode.LETTERS
+        root.keepScreenOn = isInputViewActive && writing
     }
 
     /** Whether Android asks this keyboard to offer switching to the next one, per editor. */
@@ -489,6 +507,7 @@ class DasherImeService : InputMethodService() {
                 views.canvasView.showPauseOverlay =
                     DasherSessionCoordinator.isPaused() && mode != VoiceMode.LETTERS
                 views.canvasView.invalidate()
+                updateKeepScreenOn()
                 if (mode != VoiceMode.LETTERS) {
                     DasherSessionCoordinator.cancelSteering(localHost)
                 }
