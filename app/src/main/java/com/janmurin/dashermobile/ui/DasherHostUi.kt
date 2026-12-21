@@ -358,7 +358,7 @@ object DasherHostUi {
                     val margin = dp(12)
                     // Below the locate button.
                     topMargin = margin + dp(52)
-                    leftMargin = margin
+                    marginStart = margin
                 }
                 isClickable = true
                 isFocusable = true
